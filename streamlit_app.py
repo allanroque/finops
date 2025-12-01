@@ -161,13 +161,14 @@ def main():
     st.markdown("---")
     
     # Tabs para diferentes seções
-    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
         "📋 Overview", 
         "🏷️ Tagging Compliance",
         "💰 Cost Optimization",
         "🖥️ Instâncias",
         "📊 Análise por Tags",
-        "📈 Relatórios"
+        "📈 Relatórios",
+        "🤖 FinOps Chatbot"
     ])
     
     # TAB 1: Overview
@@ -521,6 +522,123 @@ def main():
                     file_name=f"aws_finops_data_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
                     mime="application/json"
                 )
+    
+    # TAB 7: FinOps Chatbot
+    with tab7:
+        st.header("🤖 FinOps AI Chatbot")
+        st.markdown("Ask questions about your AWS FinOps data and get AI-powered analysis and recommendations.")
+        
+        # Initialize chatbot
+        if 'chatbot' not in st.session_state:
+            try:
+                from chatbot import FinOpsChatbot
+                from rag_system import FinOpsRAG
+            except ImportError as e:
+                st.error(f"❌ Missing dependencies: {e}")
+                st.info("""
+                **Install required packages:**
+                ```bash
+                pip install -r requirements.txt
+                ```
+                
+                This will install:
+                - chromadb (for vector database)
+                - sentence-transformers (for embeddings)
+                - requests (for API calls)
+                - vllm (for LLM inference)
+                """)
+                st.stop()
+            except Exception as e:
+                st.error(f"❌ Error initializing chatbot: {e}")
+                st.info("Make sure all dependencies are installed: `pip install -r requirements.txt`")
+                st.stop()
+        
+        # Get vLLM URL from sidebar
+        vllm_url = st.sidebar.text_input(
+            "vLLM Server URL",
+            value="http://localhost:8000",
+            help="URL of the vLLM server (default: http://localhost:8000)"
+        )
+        
+        # Reinitialize chatbot if URL changed
+        if 'chatbot' not in st.session_state or st.session_state.get('vllm_url') != vllm_url:
+            try:
+                st.session_state.chatbot = FinOpsChatbot(vllm_url=vllm_url)
+                st.session_state.vllm_url = vllm_url
+                if 'chat_messages' not in st.session_state:
+                    st.session_state.chat_messages = []
+            except Exception as e:
+                st.error(f"❌ Error initializing chatbot: {e}")
+                st.info("""
+                **Common issues:**
+                1. Make sure vLLM server is running: `./start_vllm.sh`
+                2. Check if the data file exists: `data/aws_finops_data.json`
+                3. Verify all dependencies are installed: `pip install -r requirements.txt`
+                """)
+                st.stop()
+        
+        # Sidebar info
+        with st.sidebar:
+            st.markdown("---")
+            st.markdown("### 🤖 Chatbot Settings")
+            if st.button("🔄 Clear Chat History"):
+                st.session_state.chatbot.clear_history()
+                st.session_state.chat_messages = []
+                st.rerun()
+            
+            st.markdown("---")
+            st.markdown("### 📝 Example Questions")
+            example_questions = [
+                "How many stopped instances do we have?",
+                "What are the cost optimization opportunities?",
+                "Show me instances without proper tags",
+                "Which region has the most instances?",
+                "What unused resources can we clean up?",
+                "Analyze our tagging compliance"
+            ]
+            for q in example_questions:
+                if st.button(q, key=f"example_{hash(q)}", use_container_width=True):
+                    st.session_state.user_input = q
+        
+        # Chat interface
+        st.markdown("---")
+        
+        # Display chat history
+        chat_container = st.container()
+        with chat_container:
+            for message in st.session_state.chat_messages:
+                with st.chat_message(message["role"]):
+                    st.markdown(message["content"])
+        
+        # User input
+        user_input = st.chat_input("Ask a question about your FinOps data...")
+        
+        # Handle example question click
+        if 'user_input' in st.session_state:
+            user_input = st.session_state.user_input
+            del st.session_state.user_input
+        
+        if user_input:
+            # Add user message to chat
+            st.session_state.chat_messages.append({"role": "user", "content": user_input})
+            
+            # Show user message
+            with st.chat_message("user"):
+                st.markdown(user_input)
+            
+            # Get chatbot response
+            with st.chat_message("assistant"):
+                with st.spinner("Analyzing FinOps data..."):
+                    try:
+                        response = st.session_state.chatbot.chat(user_input)
+                        st.markdown(response)
+                        st.session_state.chat_messages.append({"role": "assistant", "content": response})
+                    except Exception as e:
+                        error_msg = f"❌ Error: {e}"
+                        st.error(error_msg)
+                        st.session_state.chat_messages.append({"role": "assistant", "content": error_msg})
+            
+            st.rerun()
 
 if __name__ == "__main__":
     main()
